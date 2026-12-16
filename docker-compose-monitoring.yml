@@ -1,0 +1,44 @@
+services:
+  cadvisor:
+    image: ghcr.io/google/cadvisor:0.55.1
+    container_name: g6-cadvisor
+    ports:
+      - "127.0.0.1:8080:8080"
+    privileged: true
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    container_name: g6-prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      - cadvisor
+      - pushgateway
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: g6-grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+
+  pushgateway:
+    image: prom/pushgateway:v1.11.3
+    container_name: g6-pushgateway
+    ports:
+      - "127.0.0.1:9091:9091"
+
+volumes:
+  prometheus_data:
+  grafana_data:

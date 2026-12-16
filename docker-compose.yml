@@ -1,0 +1,144 @@
+x-common: &common
+  image: g6-deep-ensemble:local
+  network_mode: none
+  restart: "no"
+  environment:
+    OPENBLAS_NUM_THREADS: "1"
+    MKL_NUM_THREADS: "1"
+  working_dir: /app
+
+services:
+
+  # Préparation des données
+  prepare:
+    <<: *common
+    build: .
+    cpus: 4.0
+    mem_limit: 6g
+    memswap_limit: 6g
+    volumes:
+      - ./data:/app/data:ro
+      - ./results/prepared:/app/results
+    command: ["python", "src/prepare.py"]
+
+  # Scénario A : entraînement séquentiel
+  sequential:
+    <<: *common
+    cpus: 4.0
+    mem_limit: 6g
+    memswap_limit: 6g
+    volumes:
+      - ./results/prepared:/prepared:ro
+      - ./results/sequential:/out
+    command:
+      - python
+      - src/train.py
+      - --prepared
+      - /prepared/jeux_prepares.npz
+      - --output
+      - /out
+      - --members
+      - "1"
+      - "2"
+      - "3"
+      - "4"
+      - "5"
+      - "6"
+      - --threads
+      - "4"
+
+  # Scénario B : premier conteneur
+  worker1:
+    <<: *common
+    cpus: 2.0
+    mem_limit: 3g
+    memswap_limit: 3g
+    volumes:
+      - ./results/prepared:/prepared:ro
+      - ./results/parallel/worker1:/out
+    command:
+      - python
+      - src/train.py
+      - --prepared
+      - /prepared/jeux_prepares.npz
+      - --output
+      - /out
+      - --members
+      - "1"
+      - "2"
+      - "3"
+      - --threads
+      - "2"
+
+  # Scénario B : deuxième conteneur
+  worker2:
+    <<: *common
+    cpus: 2.0
+    mem_limit: 3g
+    memswap_limit: 3g
+    volumes:
+      - ./results/prepared:/prepared:ro
+      - ./results/parallel/worker2:/out
+    command:
+      - python
+      - src/train.py
+      - --prepared
+      - /prepared/jeux_prepares.npz
+      - --output
+      - /out
+      - --members
+      - "4"
+      - "5"
+      - "6"
+      - --threads
+      - "2"
+
+  # Evaluation séquentielle
+  evaluate-seq:
+    <<: *common
+    cpus: 4.0
+    mem_limit: 6g
+    memswap_limit: 6g
+    volumes:
+      - ./results/prepared:/prepared:ro
+      - ./results/sequential:/seq:ro
+      - ./results/evaluation/sequential:/out
+    command:
+      - python
+      - src/evaluate.py
+      - --prepared
+      - /prepared/jeux_prepares.npz
+      - --models-dir
+      - /seq/modeles
+      - --output
+      - /out
+
+  # Evaluation parallèle
+  evaluate-par:
+    <<: *common
+    cpus: 4.0
+    mem_limit: 6g
+    memswap_limit: 6g
+    volumes:
+      - ./results/prepared:/prepared:ro
+      - ./results/parallel/worker1:/w1:ro
+      - ./results/parallel/worker2:/w2:ro
+      - ./results/evaluation/parallel:/out
+    command:
+      - python
+      - src/evaluate.py
+      - --prepared
+      - /prepared/jeux_prepares.npz
+      - --models-dir
+      - /w1/modeles
+      - --models-dir
+      - /w2/modeles
+      - --output
+      - /out
+
+  # Comparaison des deux scénarios
+  compare:
+    <<: *common
+    volumes:
+      - ./results:/app/results
+    command: ["python", "src/compare.py"]
